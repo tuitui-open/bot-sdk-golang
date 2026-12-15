@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const ProductionHost = "im.live.360.cn"
+const ProductionHost = "app.tuitui.cn"
 
 // Logger is the optional logging boundary used by the SDK.
 type Logger interface {
@@ -44,10 +44,10 @@ func resolveConfig(appID, appSecret string, options *ClientOptions) resolvedConf
 		resolved = *options
 	}
 	if resolved.APIBaseURL == "" {
-		resolved.APIBaseURL = "https://" + ProductionHost + ":8282/robot"
+		resolved.APIBaseURL = "https://" + ProductionHost + "/robot"
 	}
 	if resolved.WebSocketBaseURL == "" {
-		resolved.WebSocketBaseURL = "wss://" + ProductionHost + ":8282/robot"
+		resolved.WebSocketBaseURL = "wss://" + ProductionHost + "/robot"
 	}
 	if resolved.HTTPTimeout <= 0 {
 		resolved.HTTPTimeout = 30 * time.Second
