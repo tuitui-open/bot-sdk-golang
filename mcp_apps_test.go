@@ -239,8 +239,38 @@ func TestMCPApps工具事件校验保留原操作人和未知字段(t *testing.T
 	if err := api.ValidateToolCall(body); err != nil {
 		t.Fatal(err)
 	}
+	for _, key := range []string{"account", "group_id"} {
+		target := map[string]interface{}{key: "51", "message_id": "81"}
+		body["context"] = target
+		if err := api.ValidateToolCall(body); err != nil {
+			t.Fatal(err)
+		}
+		target["post_id"] = "81"
+		if err := api.ValidateToolCall(body); err == nil {
+			t.Fatal("不得混用消息和帖子")
+		}
+		delete(target, "post_id")
+	}
 	body["deadline_ms"] = float64(1)
 	if err := api.ValidateToolCall(body); err == nil {
 		t.Fatal("未拒绝过期请求")
+	}
+}
+
+func TestMCPAppsIM(t *testing.T) {
+	for _, tc := range []struct {
+		target MCPAppPost
+		fields string
+	}{
+		{MCPAppPost{Account: "alice@example", MessageID: "81"}, `"account":"alice@example"`},
+		{MCPAppPost{GroupID: "51", MessageID: "81"}, `"group_id":"51"`},
+	} {
+		body := `{` + tc.fields + `,"message_id":"81","client_card_id":"42","title":"审批","resource":{"resourceId":"f","uri":"ui://x","sha256":"` + mcpTestDigest + `"},"result":{"content":[{"type":"text","text":"等待审批"}]}}`
+		_, err := mcpTestRequest(t, "reply", body, `{"errcode":0,"datas":{"card_id":"c","version":1}}`, func(api *MCPAppsAPI) (APIResponse, error) {
+			return api.ReplyCard(context.Background(), tc.target, ReplyMCPAppCardOptions{ClientCardID: "42", Title: "审批", Resource: MCPAppResource{ResourceID: "f", SHA256: mcpTestDigest, URI: "ui://x"}, Result: mcpTestResult()})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

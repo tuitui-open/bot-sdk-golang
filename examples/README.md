@@ -54,6 +54,8 @@ go run ./examples/agent-report --subagent
 
 ## MCP Apps 审批机器人
 
+调用 `client.MCPApps.ReplyCard` 时，单聊传 `MCPAppPost{Account: account, MessageID: msgID}`，群聊传 `MCPAppPost{GroupID: groupID, MessageID: msgID}`。消息 ID 取回调的 `data.msgid`，单聊用完整 `user_account`，群聊用 `data.group_id`。工具回调带 `context.message_id`，操作人仍取 `actor.account`。个人选择和下方审批示例仅适用于频道。
+
 在 Go 模块目录运行。先配置机器人凭证和审批人的完整推推账号 `MCP_APP_APPROVER`。
 测试环境可通过 `TUITUI_BOT_API_BASE_URL` 和 `TUITUI_BOT_WEBSOCKET_BASE_URL` 指定入口。
 示例启动时会上传静态 HTML，收到直接 @ 后会向真实帖子发卡，请使用专用测试频道。

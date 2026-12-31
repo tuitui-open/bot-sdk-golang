@@ -180,7 +180,10 @@ func (a approval) onTool(ctx context.Context, body tuitui.EventBody) error {
 		return err
 	}
 
-	id := body["context"].(map[string]interface{})["post_id"].(string)
+	id, ok := body["context"].(map[string]interface{})["post_id"].(string)
+	if !ok {
+		return nil
+	}
 	actor := body["actor"].(map[string]interface{})["account"]
 	tool := body["tool"].(map[string]interface{})
 	submit := tool["name"] == "approval.submit" && tool["arguments"].(map[string]interface{})["decision"] == "approve"

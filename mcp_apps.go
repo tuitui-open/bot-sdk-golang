@@ -13,9 +13,12 @@ import (
 type MCPAppsAPI struct{ http *httpAPI }
 
 type MCPAppPost struct {
-	TeamID    string `json:"team_id"`
-	ChannelID string `json:"channel_id"`
-	PostID    string `json:"post_id"`
+	TeamID    string `json:"team_id,omitempty"`
+	ChannelID string `json:"channel_id,omitempty"`
+	PostID    string `json:"post_id,omitempty"`
+	Account   string `json:"account,omitempty"`
+	GroupID   string `json:"group_id,omitempty"`
+	MessageID string `json:"message_id,omitempty"`
 }
 
 type MCPAppResource struct {
@@ -86,7 +89,7 @@ func (r MCPAppResult) hasContent() bool {
 }
 
 func (p MCPAppPost) validate() error {
-	if !mcpText(p.TeamID, p.ChannelID, p.PostID) {
+	if p.Account != "" || p.GroupID != "" || p.MessageID != "" || !mcpText(p.TeamID, p.ChannelID, p.PostID) {
 		return fmt.Errorf("[tuitui] MCP Apps 需要 team_id、channel_id 和 post_id")
 	}
 	return nil
@@ -96,9 +99,13 @@ func mcpInvalid(endpoint, fields string) error {
 	return &APIError{Endpoint: endpoint, Message: endpoint + " 返回无效的 " + fields}
 }
 
-// ReplyCard 在指定帖子或回复下发布共享快照。返回值为服务端的 datas。
+// ReplyCard 在频道帖子、单聊或群聊消息下发布共享快照。返回值为服务端的 datas。
 func (a *MCPAppsAPI) ReplyCard(ctx context.Context, post MCPAppPost, card ReplyMCPAppCardOptions) (APIResponse, error) {
-	if err := post.validate(); err != nil {
+	if post.MessageID != "" {
+		if !mcpText(post.MessageID) || mcpText(post.Account) == mcpText(post.GroupID) || post.TeamID != "" || post.ChannelID != "" || post.PostID != "" {
+			return nil, fmt.Errorf("[tuitui] MCP Apps 需要 message_id 和单聊账号或群 ID")
+		}
+	} else if err := post.validate(); err != nil {
 		return nil, err
 	}
 	if !mcpText(card.ClientCardID, card.Resource.ResourceID, card.Resource.SHA256, card.Resource.URI) {
@@ -179,8 +186,13 @@ func (a *MCPAppsAPI) ValidateToolCall(body EventBody) error {
 	post, _ := body["context"].(map[string]interface{})
 	tool, _ := body["tool"].(map[string]interface{})
 	args, _ := tool["arguments"].(map[string]interface{})
-	if args == nil || !mcpText(body["request_id"], body["card_id"], body["client_card_id"],
-		post["team_id"], post["channel_id"], post["topic_post_id"], post["post_id"], tool["name"]) {
+	validTarget := mcpText(post["team_id"], post["channel_id"], post["topic_post_id"], post["post_id"]) &&
+		post["account"] == nil && post["group_id"] == nil
+	if mcpText(post["message_id"]) {
+		validTarget = mcpText(post["account"]) != mcpText(post["group_id"]) &&
+			post["team_id"] == nil && post["channel_id"] == nil && post["topic_post_id"] == nil && post["post_id"] == nil
+	}
+	if args == nil || !validTarget || !mcpText(body["request_id"], body["card_id"], body["client_card_id"], tool["name"]) {
 		return fmt.Errorf("[tuitui] 需要 request_id、card_id、client_card_id、context 和 tool")
 	}
 	return nil
