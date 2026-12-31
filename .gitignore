@@ -1,6 +1,7 @@
 # Local environment and credentials
 .env
 **/.env
+/.mcp-apps-sample/
 
 # Go build and test output
 /bin/

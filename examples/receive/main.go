@@ -22,13 +22,7 @@ func main() {
 			log.Printf("tuitui bot(%s) 已连接websocket，正在监听事件", appID)
 		},
 		OnEvent: func(body tuitui.EventBody) {
-			eventName := body["event"].(string)
-			rawJSON, _ := json.MarshalIndent(body, "", "  ")
-			// 客户端类型编码见 tuitui 包导出的 DeviceType* 常量。
-			// PC 端：client.Event.IsPCDevice(body.DeviceType())。
-			// App 端：client.Event.IsMobileDevice(body.DeviceType())。
-			log.Printf("%s 收到事件: %s, 来自客户端类型:%s\n%s", body.BotName(), eventName, body.DeviceType(), rawJSON)
-			printMessage(eventName, body, client.Event)
+			printMessage(body, client.Event)
 		},
 		OnError: func(err error) {
 			log.Printf("tuitui websocket: %v", err)
@@ -37,7 +31,17 @@ func main() {
 	select {}
 }
 
-func printMessage(eventName string, body map[string]interface{}, eventAPI *tuitui.EventAPI) {
+func printMessage(body tuitui.EventBody, eventAPI *tuitui.EventAPI) {
+	eventName, _ := body["event"].(string)
+	if eventName == tuitui.EventMCPAppToolCall {
+		log.Printf("收到事件 %s", eventName)
+		return
+	}
+	rawJSON, _ := json.MarshalIndent(body, "", "  ")
+	// 客户端类型编码见 tuitui 包导出的 DeviceType* 常量。
+	// PC 端可用 eventAPI.IsPCDevice(body.DeviceType())。
+	// App 端可用 eventAPI.IsMobileDevice(body.DeviceType())。
+	log.Printf("%s 收到事件: %s, 来自客户端类型:%s\n%s", body.BotName(), eventName, body.DeviceType(), rawJSON)
 	switch eventName {
 	case tuitui.EventSingleChat:
 		data := body["data"].(map[string]interface{})

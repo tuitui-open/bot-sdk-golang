@@ -52,6 +52,34 @@ go run ./examples/agent-report
 go run ./examples/agent-report --subagent
 ```
 
+## MCP Apps 审批机器人
+
+在 Go 模块目录运行。先配置机器人凭证和审批人的完整推推账号 `MCP_APP_APPROVER`。
+测试环境可通过 `TUITUI_BOT_API_BASE_URL` 和 `TUITUI_BOT_WEBSOCKET_BASE_URL` 指定入口。
+示例启动时会上传静态 HTML，收到直接 @ 后会向真实帖子发卡，请使用专用测试频道。
+
+```
+go run ./examples/mcp-apps
+go run ./examples/mcp-apps --http
+```
+
+第一条使用 WS。第二条在 `127.0.0.1:8080/callback` 接收 HTTP POST，需要将已登记的回调地址
+转发到此处，保留原始正文和机器人校验头。两个入口可以分别测试，也可以在同一目录同时启动。
+
+1. 在频道直接 @ 机器人。示例调用 `Client.MCPApps.ClaimContext` 领取本轮新帖的选择。
+   有选择时核对 `actor.account` 与 `user_account`，记录后调用 `AcceptSelections`，再用 `ReplyCard` 发布共享内容。
+   纯展示卡可直接传入 `MCPAppPost` 和 `ReplyMCPAppCardOptions`，省略工具和选择能力。
+2. 换有读帖权限的账号查询、提交审批。示例通过 `ValidateToolCall` 校验 `mcp_app_tool_call`，
+   仅允许指定审批人提交。保持域名后缀和数字账号的前导零。工具参数不决定操作者。
+3. `CompleteTool` 将处理结果或拒绝单独发回操作页面。首次审批通过后，示例另用 `UpdateCard`
+   更新共享快照。选择方案后，在同一主帖再次直接 @ 机器人，可验证个人选择交付。
+
+以上网络方法返回响应中的 `datas`。卡片的 `version` 是 JSON 数字，选择的 `version` 是字符串。
+示例用 `.mcp-apps-sample/` 在同一台机器上按应用和请求 ID 原子去重。处理中收到重复投递会跳过，
+审批记录写入后才保存成功回执，已完成请求只重发原回执。
+该目录包含个人选择和审批记录，测试后请清理。生产应用应在业务存储中跨实例去重并持久化回执，
+避免将个人选择、工具参数和私有结果写入共享卡片或日志。
+
 ## 搜索用户
 
 ```

@@ -18,6 +18,7 @@ type Client struct {
 	Event     *EventAPI
 	Property  *PropertyAPI
 	Agent     *AgentAPI
+	MCPApps   *MCPAppsAPI
 }
 
 func NewClient(appID, appSecret string, options *ClientOptions) *Client {
@@ -29,6 +30,7 @@ func NewClient(appID, appSecret string, options *ClientOptions) *Client {
 	client := &Client{config: config, http: httpClient, uploader: uploader}
 	client.Agent = &AgentAPI{http: httpClient, config: config}
 	client.Agent.Report = &AgentReporter{api: client.Agent}
+	client.MCPApps = &MCPAppsAPI{http: httpClient}
 	client.To = ToAPI{}
 	client.IM = &IMAPI{http: httpClient, uploader: uploader, records: records}
 	client.Teams = teams
