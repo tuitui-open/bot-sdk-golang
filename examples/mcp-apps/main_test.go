@@ -38,6 +38,7 @@ func Test校验应用身份时间和原始回调(t *testing.T) {
 
 func Test审批操作只信操作人账号且重复投递不重复更新(t *testing.T) {
 	var effects []string
+	var claims, confirmations, replies int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]interface{}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -48,13 +49,27 @@ func Test审批操作只信操作人账号且重复投递不重复更新(t *test
 		}
 		switch r.URL.Path {
 		case "/agent/mcp-app/context":
+			claims++
 			_, _ = w.Write([]byte(`{"errcode":0,"datas":{"delivery_id":"d","actor":{"account":"alice"},"deadline_ms":4102444800000,
 				"selections":[{"card_id":"old","client_card_id":"approval-80","post_id":"80","version":"v2","content":[{"type":"text","text":"个人选择"}]}]}}`))
 		case "/agent/mcp-app/reply":
+			replies++
+			if replies == 1 {
+				w.WriteHeader(http.StatusGatewayTimeout)
+				return
+			}
 			effects = append(effects, "发卡")
 			_, _ = w.Write([]byte(`{"errcode":0,"datas":{"card_id":"c42","version":1}}`))
 		case "/agent/mcp-app/complete":
 			if payload["kind"] == "selection_accepted" {
+				confirmations++
+				if payload["delivery_id"] != "d" {
+					t.Error("重投应确认原批次")
+				}
+				if confirmations == 1 {
+					w.WriteHeader(http.StatusGatewayTimeout)
+					return
+				}
 				effects = append(effects, "确认")
 			} else if payload["error"] != nil {
 				effects = append(effects, "拒绝")
@@ -86,8 +101,14 @@ func Test审批操作只信操作人账号且重复投递不重复更新(t *test
 		t.Fatal("账号不匹配时不得确认或发卡")
 	}
 	post["user_account"] = "alice"
-	if err := app.handle(context.Background(), post); err != nil {
-		t.Fatal(err)
+	for i := 0; i < 4; i++ {
+		err := app.handle(context.Background(), post)
+		if (i < 2) != (err != nil) {
+			t.Fatalf("第 %d 次收帖错误不符合预期 %v", i+1, err)
+		}
+	}
+	if claims != 2 || confirmations != 2 || replies != 2 {
+		t.Fatalf("含一次账号不匹配，领取 %d 次，确认 %d 次，发卡 %d 次", claims, confirmations, replies)
 	}
 	tool := tuitui.EventBody{
 		"event": tuitui.EventMCPAppToolCall, "request_id": "r1", "deadline_ms": float64(4102444800000),

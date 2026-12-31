@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	tuitui "github.com/tuitui-open/bot-sdk-golang"
@@ -35,10 +36,14 @@ func main() {
 	if id == "" || secret == "" || approver == "" {
 		log.Fatal("请填写机器人凭证和审批人完整账号 MCP_APP_APPROVER")
 	}
-	bot := tuitui.NewClient(id, secret, &tuitui.ClientOptions{
-		APIBaseURL:       os.Getenv("TUITUI_BOT_API_BASE_URL"),
-		WebSocketBaseURL: os.Getenv("TUITUI_BOT_WEBSOCKET_BASE_URL"),
-	})
+	options := &tuitui.ClientOptions{
+		APIBaseURL:       strings.TrimSpace(os.Getenv("TUITUI_BOT_API_BASE_URL")),
+		WebSocketBaseURL: strings.TrimSpace(os.Getenv("TUITUI_BOT_WEBSOCKET_BASE_URL")),
+	}
+	if !*useHTTP && (options.APIBaseURL == "") != (options.WebSocketBaseURL == "") {
+		log.Fatal("使用自定义环境时，请同时填写 HTTP 和 WS 基址")
+	}
+	bot := tuitui.NewClient(id, secret, options)
 	html, err := ioutil.ReadFile("examples/mcp-apps/approval.html")
 	if err != nil {
 		log.Fatal(err)
@@ -88,27 +93,48 @@ func (a approval) handle(ctx context.Context, body tuitui.EventBody) error {
 		post.TeamID, _ = data["team_id"].(string)
 		post.ChannelID, _ = data["channel_id"].(string)
 		post.PostID, _ = data["post_id"].(string)
+		sent := a.record("sent", post.PostID)
+		if _, err := os.Stat(sent); !os.IsNotExist(err) {
+			return err
+		}
 		path := a.record("post", post.PostID)
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			return err
+		var job struct {
+			Author     string
+			DeliveryID string
+			Selections interface{}
 		}
-		batch, err := a.api.ClaimContext(ctx, post)
-		if err != nil {
-			return err
-		}
-		deliveryID, _ := batch["delivery_id"].(string)
-		if deliveryID != "" {
-			actor := batch["actor"].(map[string]interface{})
-			if actor["account"] != author || batch["deadline_ms"].(float64) <= float64(time.Now().UnixNano()/1e6) {
-				return fmt.Errorf("个人选择已过期或账号不符")
+		raw, err := ioutil.ReadFile(path)
+		if os.IsNotExist(err) {
+			batch, err := a.api.ClaimContext(ctx, post)
+			if err != nil {
+				return err
 			}
-		}
-		first, err := storeOnce(path, map[string]interface{}{"author": author, "selections": batch["selections"]})
-		if err != nil || !first {
+			job.Author, job.Selections = author, batch["selections"]
+			job.DeliveryID, _ = batch["delivery_id"].(string)
+			if job.DeliveryID != "" {
+				actor := batch["actor"].(map[string]interface{})
+				if actor["account"] != author || batch["deadline_ms"].(float64) <= float64(time.Now().UnixNano()/1e6) {
+					return fmt.Errorf("个人选择已过期或账号不符")
+				}
+			}
+			if first, err := storeOnce(path, job); err != nil || !first {
+				return err
+			}
+		} else if err != nil {
+			return err
+		} else if err := json.Unmarshal(raw, &job); err != nil {
 			return err
 		}
-		if deliveryID != "" {
-			if _, err := a.api.AcceptSelections(ctx, deliveryID); err != nil {
+		if job.DeliveryID != "" {
+			accepted := a.record("accepted", job.DeliveryID)
+			if _, err := os.Stat(accepted); os.IsNotExist(err) {
+				if _, err = a.api.AcceptSelections(ctx, job.DeliveryID); err != nil {
+					return err
+				}
+				if _, err = storeOnce(accepted, true); err != nil {
+					return err
+				}
+			} else if err != nil {
 				return err
 			}
 		}
@@ -120,6 +146,9 @@ func (a approval) handle(ctx context.Context, body tuitui.EventBody) error {
 				{Name: "approval.submit", Title: "提交审批"},
 			},
 		})
+		if err == nil {
+			_, err = storeOnce(sent, true)
+		}
 		return err
 	}
 	return nil
@@ -181,14 +210,13 @@ func (a approval) onTool(ctx context.Context, body tuitui.EventBody) error {
 	if _, err := storeOnce(path, outcome); err != nil {
 		return err
 	}
-	if _, err := a.api.CompleteTool(ctx, requestID, outcome); err != nil {
-		return err
-	}
+	_, receiptErr := a.api.CompleteTool(ctx, requestID, outcome)
 	if changed {
-		_, err := a.api.UpdateCard(ctx, tuitui.UpdateMCPAppCardOptions{CardID: body["card_id"].(string), ExpectedVersion: 1, Title: title, Result: result("已通过")})
-		return err
+		if _, err := a.api.UpdateCard(ctx, tuitui.UpdateMCPAppCardOptions{CardID: body["card_id"].(string), ExpectedVersion: 1, Title: title, Result: result("已通过")}); err != nil {
+			return err
+		}
 	}
-	return nil
+	return receiptErr
 }
 
 // 同一台机器的 HTTP、WS 进程共用示例目录。生产环境由业务数据库保证跨节点去重。

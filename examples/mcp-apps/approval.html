@@ -37,8 +37,8 @@
       const pending = new Map();
       let nextId = 1;
       const extractText = (payload) => {
-        const res = payload && payload.result && Array.isArray(payload.result.content) ? payload.result : payload;
-        const list = res && Array.isArray(res.content) ? res.content : [];
+        const list = payload && payload.content;
+        if (!Array.isArray(list)) return "";
         return list.filter((i) => i && i.type === "text" && typeof i.text === "string").map((i) => i.text).join("\n");
       };
       const send = (msg) => parent.postMessage(msg, "*");
@@ -53,9 +53,8 @@
         const msg = event.data;
         if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
         if (msg.method === "ui/notifications/tool-result") {
-          const target = msg.params && msg.params.result ? msg.params.result : msg.params;
-          outputEl.textContent = extractText(target) || "已收到工具结果。";
-          statusEl.textContent = target && target.isError ? "工具报错" : "已更新";
+          outputEl.textContent = extractText(msg.params) || "已收到工具结果。";
+          statusEl.textContent = msg.params && msg.params.isError ? "工具报错" : "已更新";
           return;
         }
         if (msg.id !== undefined && !msg.method && pending.has(msg.id)) {
