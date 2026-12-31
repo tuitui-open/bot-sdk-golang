@@ -28,6 +28,7 @@ const (
 	EventTeamsMemberRemove  = "teams_member_remove"
 	EventTeamsMemberSet     = "teams_member_set"
 	EventInteractiveAction  = "interactive_action"
+	EventMCPAppToolCall     = "mcp_app_tool_call"
 )
 
 const (

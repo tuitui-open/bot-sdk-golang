@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>审批确认</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 16px; font: 14px/1.5 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2328; background: #fff; }
+    .card { max-width: 520px; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+    h1 { margin: 0; font-size: 16px; font-weight: 600; }
+    .badge { font-size: 12px; color: #57606a; background: #f3f4f6; padding: 2px 8px; border-radius: 999px; }
+    .desc { margin: 0 0 12px; color: #57606a; font-size: 13px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    button { border: 1px solid #d0d7de; background: #fff; color: #1f2328; border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+    button.primary { background: #1677ff; border-color: #1677ff; color: #fff; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .result { padding: 10px 12px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: 8px; min-height: 44px; white-space: pre-wrap; word-break: break-word; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="head"><h1>审批确认</h1><span id="status" class="badge">连接中</span></div>
+    <p class="desc">点击下方按钮提交审批、查询状态，或向模型同步方案二。</p>
+    <div class="actions">
+      <button id="approve-btn" class="primary" type="button">同意审批</button>
+      <button id="status-btn" type="button">查询状态</button>
+      <button id="context-btn" type="button">选择方案二</button>
+    </div>
+    <div id="output" class="result" role="status" aria-live="polite">等待操作或工具返回结果。</div>
+  </main>
+  <script>
+    (() => {
+      const statusEl = document.getElementById("status");
+      const outputEl = document.getElementById("output");
+      const pending = new Map();
+      let nextId = 1;
+      const extractText = (payload) => {
+        const list = payload && payload.content;
+        if (!Array.isArray(list)) return "";
+        return list.filter((i) => i && i.type === "text" && typeof i.text === "string").map((i) => i.text).join("\n");
+      };
+      const send = (msg) => parent.postMessage(msg, "*");
+      const rpc = (method, params) => new Promise((resolve, reject) => {
+        const id = nextId++;
+        const timer = method === "tools/call" ? null : setTimeout(() => { if (pending.delete(id)) reject(new Error("请求超时")); }, 15000);
+        pending.set(id, { resolve: (r) => { clearTimeout(timer); resolve(r); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+        send({ jsonrpc: "2.0", id, method, params });
+      });
+      window.addEventListener("message", (event) => {
+        if (event.source && event.source !== window.parent) return;
+        const msg = event.data;
+        if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+        if (msg.method === "ui/notifications/tool-result") {
+          outputEl.textContent = extractText(msg.params) || "已收到工具结果。";
+          statusEl.textContent = msg.params && msg.params.isError ? "工具报错" : "已更新";
+          return;
+        }
+        if (msg.id !== undefined && !msg.method && pending.has(msg.id)) {
+          const item = pending.get(msg.id);
+          pending.delete(msg.id);
+          if (msg.error) item.reject(new Error(msg.error.message || "请求失败"));
+          else item.resolve(msg.result);
+        }
+      });
+      const bindAction = (id, method, params, fallback) => {
+        const btn = document.getElementById(id);
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          statusEl.textContent = "处理中";
+          try {
+            const res = await rpc(method, params);
+            outputEl.textContent = extractText(res) || fallback;
+            statusEl.textContent = res && res.isError ? "调用失败" : "已完成";
+          } catch (err) {
+            outputEl.textContent = err && err.message ? err.message : "请求失败";
+            statusEl.textContent = "请求失败";
+          } finally { btn.disabled = false; }
+        });
+      };
+      bindAction("approve-btn", "tools/call", { name: "approval.submit", arguments: { decision: "approve" } }, "审批已提交。");
+      bindAction("status-btn", "tools/call", { name: "approval.status", arguments: {} }, "已获取最新状态。");
+      bindAction("context-btn", "ui/update-model-context", { content: [{ type: "text", text: "方案二" }] }, "已同步选择：方案二");
+      rpc("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "approval-card", version: "1.0.0" }, appCapabilities: {} })
+        .then(() => { send({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }); if (statusEl.textContent === "连接中") statusEl.textContent = "已就绪"; })
+        .catch((err) => { statusEl.textContent = err && err.message ? err.message : "初始化失败"; });
+    })();
+  </script>
+</body>
+</html>
